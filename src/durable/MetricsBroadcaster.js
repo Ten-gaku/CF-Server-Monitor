@@ -1489,7 +1489,12 @@ export class MetricsBroadcaster {
     nextHour.setUTCMinutes(60, 0, 0);
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
-    const agentSocket = this._acceptStandardAgentWebSocket(server, {
+    // Agent 上报连接同样使用 Hibernation API：空闲时 DO 可休眠，只在上报消息到达时唤醒，
+    // 避免标准 WebSocket 长连接把 DO 24 小时钉住、持续烧 duration 额度。
+    // webSocketMessage 已支持 kind=agent-report 的休眠路径。
+    this.state.acceptWebSocket(server);
+    const agentSocket = server;
+    agentSocket.serializeAttachment({
       kind: AGENT_REPORT_KIND,
       authenticated: false,
       serverId: '',
@@ -1772,8 +1777,8 @@ export class MetricsBroadcaster {
     // ── 3) 健康检查 ────────────────────────────────────
     if (method === 'GET' && (path === '/health' || path.endsWith('/health'))) {
       const subscribers = this._getFrontendSubscriberCount();
-      const agentSockets = this.standardAgentWebSocketCount;
-      const sockets = this.state.getWebSockets().length + agentSockets;
+      const agentSockets = this._getAgentReportWebSockets().length;
+      const sockets = this.state.getWebSockets().length + this.standardAgentWebSocketCount;
       return new Response(JSON.stringify({ ok: true, subscribers, sockets, agentSockets }), {
         headers: { 'Content-Type': 'application/json' }
       });
